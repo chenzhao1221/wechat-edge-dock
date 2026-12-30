@@ -24,6 +24,17 @@ selectedMonitor := MonitorGetPrimary()
 selectedSide := 'left'
 moving := false
 paused := false
+; Auto-attach waits for the logged-in WeChat main window. Enabled by --startup,
+; by a successful attach, or by the tray item 立即接管. Manual detach turns it off.
+startupMode := false
+for arg in A_Args {
+    if arg = '--startup'
+        startupMode := true
+}
+autoAttachWanted := startupMode
+autoAttachCandidate := 0
+autoAttachSince := 0
+autoAttachNote := ''
 testMode := A_Args.Length && A_Args[1] = '--self-test'
 diagnosticMode := A_Args.Length && A_Args[1] = '--diagnose'
 DirCreate(A_ScriptDir '\data')
@@ -48,6 +59,7 @@ OnMessage(0x8571, OpenFromNotification)
 OnMessage(0x4A, ReceiveNativeNotification)
 SetTimer(WatchCursor, 80)
 SetTimer(CheckMonitors, 1500)
+SetTimer(AutoAttachTick, 800)
 RegisterShortcut('^!w', Rescue)
 RegisterShortcut('^!p', TogglePin)
 ; Avoid overriding Ctrl+Left/Right used for normal text editing.
@@ -145,10 +157,83 @@ AttachSide(side, *) {
     AttachWeChat()
 }
 
-AttachWeChat(*) {
-    global current, paused, graceUntil, outsideSince
+DetachByUser(*) {
+    global autoAttachWanted, autoAttachCandidate
+    autoAttachWanted := false
+    autoAttachCandidate := 0
+    Reset()
+}
+
+AttachNow(*) {
+    global autoAttachWanted, paused, autoAttachNote, autoAttachCandidate
+    autoAttachWanted := true
+    paused := false
+    autoAttachNote := ''
+    if IsObject(current) && ValidTarget(current) {
+        AttachWeChat()
+        return
+    }
     try {
-        hwnd := FindWeChat()
+        hwnd := FindLoggedInWeChat()
+    } catch as e {
+        SetStatus(e.Message)
+        return
+    }
+    if hwnd {
+        autoAttachCandidate := 0
+        AttachWeChat(hwnd, true)
+        return
+    }
+    if !TryAutoAttach(true)
+        SetStatus('正在等待微信登录后的主窗口，出现后会自动接管。')
+}
+
+TryAutoAttach(manual := false) {
+    global current, autoAttachCandidate, autoAttachSince, autoAttachNote
+    if IsObject(current)
+        return false
+    try {
+        hwnd := FindLoggedInWeChat()
+    } catch as e {
+        if manual
+            throw
+        if autoAttachNote != e.Message {
+            autoAttachNote := e.Message
+            FileAppend(FormatTime(, 'yyyy-MM-dd HH:mm:ss') ' auto-attach skipped: ' e.Message '`n', A_ScriptDir '\data\dock.log', 'UTF-8')
+        }
+        return false
+    }
+    if !hwnd {
+        autoAttachCandidate := 0
+        return false
+    }
+    ; Require the same logged-in window on two checks so a window that is
+    ; still switching from the login screen is not captured mid-transition.
+    if autoAttachCandidate != hwnd {
+        autoAttachCandidate := hwnd
+        autoAttachSince := A_TickCount
+        return false
+    }
+    if A_TickCount - autoAttachSince < 1200
+        return false
+    autoAttachCandidate := 0
+    AttachWeChat(hwnd, true)
+    return IsObject(current)
+}
+
+AutoAttachTick() {
+    global autoAttachWanted, current, moving, paused
+    if !autoAttachWanted || moving || paused || IsObject(current)
+        return
+    try TryAutoAttach(false)
+    catch as e
+        FileAppend(FormatTime(, 'yyyy-MM-dd HH:mm:ss') ' auto-attach error: ' e.Message '`n', A_ScriptDir '\data\dock.log', 'UTF-8')
+}
+
+AttachWeChat(requested := 0, quiet := false) {
+    global current, paused, graceUntil, outsideSince, autoAttachWanted
+    try {
+        hwnd := (requested is Integer && requested) ? requested : FindWeChat()
         if !hwnd
             throw Error('未找到微信主窗口，请从微信托盘打开主窗口后重试。')
         if IsObject(current) && current.id = hwnd {
@@ -171,9 +256,14 @@ AttachWeChat(*) {
         paused := false
         outsideSince := 0
         graceUntil := A_TickCount + 1500
+        autoAttachWanted := true
         SetStatus('已接管微信；鼠标离开后收起，悬停绿色边条展开。')
-        AttachedToTray()
+        AttachedToTray(!quiet)
     } catch as e {
+        if quiet {
+            FileAppend(FormatTime(, 'yyyy-MM-dd HH:mm:ss') ' auto-attach failed: ' e.Message '`n', A_ScriptDir '\data\dock.log', 'UTF-8')
+            return
+        }
         PauseOnError(e)
     }
 }

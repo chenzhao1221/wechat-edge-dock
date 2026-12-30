@@ -4,7 +4,11 @@
 
 A personal Windows WeChat adaptation of [windwhim/winautohidev2](https://github.com/windwhim/winautohidev2):
 edge docking, hover reveal, a topmost edge handle, and optional local notification cards.
-Currently a **v0.3.0 preview**, primarily tested on Windows 11 with WeChat 4.1.9.30.
+Currently a **v0.4.0 preview**, primarily tested on Windows 11 with WeChat 4.1.9.30.
+
+v0.4.0 automatically attaches WeChat after login when the dock starts with Windows, and adds
+"立即接管" (*attach now*) to the tray menu. The notification module is unchanged from v0.3.0;
+existing v0.3.0 users only need to update the dock scripts.
 
 v0.3.0 adds optional per-user login startup, automatic tray collapse with a system notice after
 a successful attach, and fullscreen handling that hides only the handle's appearance while
@@ -43,7 +47,11 @@ Neither the repository nor the ZIP bundles WeChat DLLs, chat data or the AutoHot
   hidden — hover at the same coordinates still expands. The bar returns on exiting fullscreen.
   Ordinary maximized windows do not hide it.
 - Optional login startup, off by default; when on, the panel starts silently into the tray at
-  sign-in. After a successful attach the panel collapses to the tray and shows a system notice.
+  sign-in and attaches automatically once the logged-in WeChat main window is ready and stable.
+  After a successful manual attach the panel collapses to the tray and shows a system notice.
+- The tray menu "立即接管" attaches the logged-in WeChat main window immediately, or waits
+  silently if WeChat is still on the login screen. "停止收纳 / 恢复原位置" disables automatic
+  attachment for the current session; "立即接管" enables it again.
 - Optional notification cards sit at **one quarter** of the usable screen height, slide in from
   the left and slide back after 5 seconds; hovering pauses them, leaving resumes, a left drag or
   left fling dismisses, a short drag springs back.
@@ -113,8 +121,8 @@ Local settings, restore records and logs live in `data/`. While WeChat is docked
 that directory or the restore records — use "退出并恢复微信" first.
 
 - Login startup is a shortcut in the current user's Startup folder; moving the program directory
-  means re-ticking the option. It does not auto-attach WeChat, and with multiple main windows it
-  refuses to guess an account.
+  means re-ticking the option. Login startup waits for WeChat to log in and then attaches automatically; automatic
+  attachment logs failures and retries. With multiple main windows it refuses to guess an account.
 - Single-monitor paths and isolated-window tests are verified. Mixed DPI, dual monitors, game
   fullscreen and other layouts still need more real-machine feedback.
 - Composer focus depends on UI Automation metadata. On failure the window is only activated — no

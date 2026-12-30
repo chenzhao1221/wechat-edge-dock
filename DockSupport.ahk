@@ -49,6 +49,44 @@ IsWeChatMainWindow(cls, title, owner := 0) {
         && (title = '微信' || title = 'Weixin' || title = 'WeChat')
 }
 
+HasMainRenderChild(hwnd) {
+    try {
+        for child in WinGetControlsHwnd('ahk_id ' hwnd) {
+            if WinGetClass('ahk_id ' child) = 'MMUIRenderSubWindowHW'
+                return true
+        }
+    }
+    return false
+}
+
+; Logged-in main window only. The login window can share the Qt class and the
+; title 微信. The logged-in chat window contains the mmui render child.
+FindLoggedInWeChat() {
+    result := []
+    for exe in ['Weixin.exe', 'WeChat.exe'] {
+        for hwnd in WinGetList('ahk_exe ' exe) {
+            cls := WinGetClass('ahk_id ' hwnd)
+            if InStr(cls, 'Login')
+                continue
+            if !IsWeChatMainWindow(cls, WinGetTitle('ahk_id ' hwnd), DllCall('GetWindow', 'ptr', hwnd, 'uint', 4, 'ptr'))
+                continue
+            r := PhysicalRect(hwnd)
+            if r.w < 250 || r.h < 250
+                continue
+            if RegExMatch(cls, '^Qt\d+QWindowIcon$') {
+                if !HasMainRenderChild(hwnd)
+                    continue
+                if r.w < 400 && r.h < 650
+                    continue
+            }
+            result.Push(hwnd)
+        }
+    }
+    if result.Length > 1
+        throw Error('检测到多个微信主窗口；原型暂不自动选择账号，请仅保留一个主窗口。')
+    return result.Length ? result[1] : 0
+}
+
 FindWeChat() {
     result := []
     for exe in ['Weixin.exe', 'WeChat.exe'] {
@@ -263,7 +301,7 @@ BuildPanel() {
     startupControl.Value := StartupEnabled()
     startupControl.OnEvent('Click', StartupChanged)
     Panel.AddButton('xm y+18 w210 Default', '接管微信并贴边').OnEvent('Click', AttachWeChat)
-    Panel.AddButton('x+10 w220', '停止收纳 / 恢复原位置').OnEvent('Click', Reset)
+    Panel.AddButton('x+10 w220', '停止收纳 / 恢复原位置').OnEvent('Click', DetachByUser)
     StatusControl := Panel.AddText('xm y+15 w450 h50', '先打开微信主窗口，然后点击接管。')
     Panel.AddText('xm w450', 'Ctrl+Alt+W：恢复并锁定   Ctrl+Alt+P：切换图钉`nCtrl+Alt+← / →：接管并贴到左侧 / 右侧`n关闭面板后在托盘运行；退出时恢复微信原位置。')
     Panel.AddButton('xm y+12 w210', '窗口诊断').OnEvent('Click', (*) => Diagnose(A_ScriptDir '\data\diagnostic.txt'))
@@ -275,9 +313,10 @@ BuildPanel() {
     Edge.BackColor := '12A877'
     A_TrayMenu.Delete()
     A_TrayMenu.Add('打开控制面板', (*) => Panel.Show())
+    A_TrayMenu.Add('立即接管', AttachNow)
     A_TrayMenu.Add('恢复微信并锁定', Rescue)
     A_TrayMenu.Add('切换图钉', TogglePin)
-    A_TrayMenu.Add('停止收纳 / 恢复原位置', Reset)
+    A_TrayMenu.Add('停止收纳 / 恢复原位置', DetachByUser)
     A_TrayMenu.Add()
     A_TrayMenu.Add('退出并恢复微信', (*) => ExitApp())
     A_TrayMenu.Default := '打开控制面板'
